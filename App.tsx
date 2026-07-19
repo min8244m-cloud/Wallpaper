@@ -18,7 +18,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 const INITIAL_WALLPAPERS: Wallpaper[] = [
   {
     id: 'init-1',
-    url: 'https://storage.googleapis.com/sideprojects-asronline/wallpapers/flamingo-1-1.png',
+    url: 'https://images.unsplash.com/photo-1510672981848-a1c4f1cb5ccf?auto=format&fit=crop&w=1200&q=80',
     prompt: 'Artistic close-up of a flamingo with vibrant pink feathers against a dark background, studio lighting',
     resolution: '2K',
     aspectRatio: '1:1',
@@ -27,7 +27,7 @@ const INITIAL_WALLPAPERS: Wallpaper[] = [
   },
   {
     id: 'init-2',
-    url: 'https://storage.googleapis.com/sideprojects-asronline/wallpapers/floatingbubbles-9-16.png',
+    url: 'https://images.unsplash.com/photo-1550684848-fac1c5b4e853?auto=format&fit=crop&w=1200&q=80',
     prompt: 'Iridescent soap bubbles floating in a dark void, macro photography, reflection of neon lights',
     resolution: '4K',
     aspectRatio: '9:16',
@@ -36,7 +36,7 @@ const INITIAL_WALLPAPERS: Wallpaper[] = [
   },
   {
     id: 'init-3',
-    url: 'https://storage.googleapis.com/sideprojects-asronline/wallpapers/floatingstones-9-16.png',
+    url: 'https://images.unsplash.com/photo-1506126613408-eca07ce68773?auto=format&fit=crop&w=1200&q=80',
     prompt: 'Surreal composition of floating smooth stones defying gravity, zen atmosphere, soft lighting',
     resolution: '4K',
     aspectRatio: '9:16',
@@ -45,7 +45,7 @@ const INITIAL_WALLPAPERS: Wallpaper[] = [
   },
   {
     id: 'init-4',
-    url: 'https://storage.googleapis.com/sideprojects-asronline/wallpapers/googleabstract-4k.png',
+    url: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=1200&q=80',
     prompt: 'Abstract geometric composition with vibrant primary colors, clean lines, modern digital art',
     resolution: '4K',
     aspectRatio: '16:9',
@@ -54,7 +54,7 @@ const INITIAL_WALLPAPERS: Wallpaper[] = [
   },
   {
     id: 'init-5',
-    url: 'https://storage.googleapis.com/sideprojects-asronline/wallpapers/yosemite-4k.png',
+    url: 'https://images.unsplash.com/photo-1426604966848-d7adac402bff?auto=format&fit=crop&w=1200&q=80',
     prompt: 'Majestic photorealistic landscape of Yosemite Valley at sunset, golden hour, highly detailed 4k',
     resolution: '4K',
     aspectRatio: '16:9',

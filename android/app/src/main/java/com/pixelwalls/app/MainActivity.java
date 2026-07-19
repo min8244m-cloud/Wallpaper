@@ -9,6 +9,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(WallpaperPlugin.class);
         super.onCreate(savedInstanceState);
         
         // Enable edge-to-edge display

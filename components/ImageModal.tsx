@@ -3,10 +3,16 @@
  * SPDX-License-Identifier: Apache-2.0
 */
 
-import React from 'react';
+import React, { useState, useRef } from 'react';
 import { Wallpaper } from '../types';
-import { X, Download, Heart, Share2, Wand2 } from 'lucide-react';
-import { motion, AnimatePresence, Variants } from 'framer-motion'; // Added AnimatePresence, Variants
+import { X, Download, Heart, Share2, Wand2, Smartphone, Loader2, Check, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
+import { motion, AnimatePresence, Variants } from 'framer-motion';
+import { registerPlugin } from '@capacitor/core';
+
+// Declare custom local Capacitor plugin
+const WallpaperPlugin = registerPlugin<{
+  setWallpaper: (options: { base64: string; location?: 'home' | 'lock' | 'both' }) => Promise<{ success: boolean }>;
+}>('Wallpaper');
 
 interface ImageModalProps {
   wallpaper: Wallpaper | null;
@@ -20,7 +26,6 @@ const overlayVariants = {
     exit: { opacity: 0, transition: { duration: 0.2, delay: 0.1 } }
 };
 
-// Explicitly type modalVariants as Variants
 const modalVariants: Variants = {
     hidden: { opacity: 0, scale: 0.9, y: 20 },
     visible: { 
@@ -43,15 +48,139 @@ const modalVariants: Variants = {
     }
 };
 
+const fetchBlobWithFallbacks = async (url: string): Promise<Blob> => {
+  // Try direct fetch first
+  try {
+    const response = await fetch(url);
+    if (response.ok) {
+      const blob = await response.blob();
+      if (blob.size > 0) return blob;
+    }
+  } catch (err) {
+    console.warn("Direct fetch failed, trying proxies...", err);
+  }
+
+  // List of proxies to try
+  const proxies = [
+    // 1. Google Content Proxy (optimized for images, fast, handles caching and CORS well)
+    `https://images1-focus-opensocial.googleusercontent.com/gadgets/proxy?container=focus&refresh=2592000&url=${encodeURIComponent(url)}`,
+    // 2. corsproxy.io (using the correct format: ?https://...)
+    `https://corsproxy.io/?${encodeURIComponent(url)}`,
+    // 3. AllOrigins raw proxy
+    `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
+    // 4. Codetabs proxy
+    `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`
+  ];
+
+  for (const proxyUrl of proxies) {
+    try {
+      console.log(`Trying proxy: ${proxyUrl}`);
+      const response = await fetch(proxyUrl);
+      if (response.ok) {
+        const blob = await response.blob();
+        if (blob && blob.size > 0) {
+          return blob;
+        }
+      }
+    } catch (proxyErr) {
+      console.warn(`Proxy failed: ${proxyUrl}`, proxyErr);
+    }
+  }
+
+  throw new Error("Failed to fetch image. All fallback proxies failed due to Cross-Origin Resource Sharing (CORS) restrictions.");
+};
+
+const getBase64FromUrl = async (url: string): Promise<string> => {
+  if (url.startsWith('data:')) {
+    return url;
+  }
+  
+  const blob = await fetchBlobWithFallbacks(url);
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(reader.result as string);
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+};
+
 export const ImageModal: React.FC<ImageModalProps> = ({ wallpaper, onClose, onToggleFavorite }) => {
   if (!wallpaper) return null;
+
+  const [isSettingWallpaper, setIsSettingWallpaper] = useState(false);
+  const [showWallpaperMenu, setShowWallpaperMenu] = useState(false);
+  const [wallpaperSuccess, setWallpaperSuccess] = useState(false);
+  const [wallpaperError, setWallpaperError] = useState<string | null>(null);
+
+  const [scale, setScale] = useState(1);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const touchStartRef = useRef<{ dist: number; scale: number } | null>(null);
+
+  const getDistance = (touches: React.TouchList) => {
+    if (touches.length < 2) return 0;
+    const t1 = touches[0];
+    const t2 = touches[1];
+    return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const zoomFactor = 1.1;
+    let newScale = scale;
+    if (e.deltaY < 0) {
+      newScale = Math.min(scale * zoomFactor, 6);
+    } else {
+      newScale = Math.max(scale / zoomFactor, 1);
+    }
+    setScale(newScale);
+  };
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2) {
+      const dist = getDistance(e.touches);
+      touchStartRef.current = { dist, scale };
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2 && touchStartRef.current) {
+      const dist = getDistance(e.touches);
+      if (dist > 0) {
+        const ratio = dist / touchStartRef.current.dist;
+        const newScale = Math.min(Math.max(touchStartRef.current.scale * ratio, 1), 6);
+        setScale(newScale);
+      }
+    }
+  };
+
+  const handleTouchEnd = () => {
+    touchStartRef.current = null;
+  };
+
+  const handleDoubleClick = () => {
+    if (scale > 1) {
+      setScale(1);
+    } else {
+      setScale(2.5);
+    }
+  };
+
+  const handleZoomIn = () => {
+    setScale(prev => Math.min(prev * 1.3, 6));
+  };
+
+  const handleZoomOut = () => {
+    setScale(prev => Math.max(prev / 1.3, 1));
+  };
+
+  const handleZoomReset = () => {
+    setScale(1);
+  };
 
   const handleDownload = async () => {
     try {
         const isDataUrl = wallpaper.url.startsWith('data:');
         
         if (isDataUrl) {
-            // No fetch needed for base64 data URLs
             const a = document.createElement('a');
             a.href = wallpaper.url;
             a.download = `pixel-wall-${wallpaper.id}.png`;
@@ -62,9 +191,7 @@ export const ImageModal: React.FC<ImageModalProps> = ({ wallpaper, onClose, onTo
         }
 
         try {
-            const response = await fetch(wallpaper.url);
-            if (!response.ok) throw new Error('Network response was not ok');
-            const blob = await response.blob();
+            const blob = await fetchBlobWithFallbacks(wallpaper.url);
             const url = window.URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
@@ -73,13 +200,33 @@ export const ImageModal: React.FC<ImageModalProps> = ({ wallpaper, onClose, onTo
             a.click();
             window.URL.revokeObjectURL(url);
             document.body.removeChild(a);
-        } catch (fetchErr) {
-            console.warn("Fetch failed, falling back to direct opening", fetchErr);
-            // Fallback for CORS: Open in a new tab so the user can save/download it
+        } catch (err) {
+            console.warn("Proxy and direct fetch for download failed, falling back to window.open", err);
             window.open(wallpaper.url, '_blank');
         }
     } catch (e) {
         console.error("Download failed", e);
+    }
+  };
+
+  const handleSetWallpaper = async (location: 'home' | 'lock' | 'both') => {
+    setIsSettingWallpaper(true);
+    setWallpaperError(null);
+    try {
+      const base64Data = await getBase64FromUrl(wallpaper.url);
+      const res = await WallpaperPlugin.setWallpaper({ base64: base64Data, location });
+      if (res.success) {
+        setWallpaperSuccess(true);
+        setTimeout(() => {
+          setWallpaperSuccess(false);
+          setShowWallpaperMenu(false);
+        }, 2000);
+      }
+    } catch (err: any) {
+      console.error(err);
+      setWallpaperError(err.message || String(err) || 'Failed to set wallpaper.');
+    } finally {
+      setIsSettingWallpaper(false);
     }
   };
 
@@ -114,19 +261,82 @@ export const ImageModal: React.FC<ImageModalProps> = ({ wallpaper, onClose, onTo
         </motion.button>
 
         {/* Image Area */}
-        <div className="flex-1 bg-zinc-950 flex items-center justify-center relative overflow-hidden group">
-             <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-zinc-800/30 to-zinc-950 opacity-50"></div>
+        <div 
+          ref={containerRef}
+          onWheel={handleWheel}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          onDoubleClick={handleDoubleClick}
+          className="flex-1 bg-zinc-950 flex items-center justify-center relative overflow-hidden group select-none cursor-zoom-in"
+        >
+             <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-zinc-800/30 to-zinc-950 opacity-50 pointer-events-none"></div>
              <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/stardust.png')] opacity-10 pointer-events-none mix-blend-overlay"></div>
              
              <motion.img 
-               layoutId={`image-${wallpaper.id}`}
-               src={wallpaper.url} 
-               alt={wallpaper.prompt} 
-               className="max-w-full max-h-full object-contain shadow-2xl z-10"
-               initial={{ scale: 0.95, opacity: 0 }}
-               animate={{ scale: 1, opacity: 1 }}
-               transition={{ duration: 0.4 }}
+                layoutId={`image-${wallpaper.id}`}
+                src={wallpaper.url} 
+                alt={wallpaper.prompt} 
+                className="max-w-full max-h-full object-contain shadow-2xl z-10 select-none pointer-events-auto"
+                drag={scale > 1}
+                dragConstraints={containerRef}
+                dragElastic={0.15}
+                dragMomentum={true}
+                initial={{ scale: 0.95, opacity: 0 }}
+                animate={{ 
+                  scale: scale,
+                  x: scale === 1 ? 0 : undefined,
+                  y: scale === 1 ? 0 : undefined,
+                  opacity: 1
+                }}
+                transition={scale === 1 ? { type: "spring", stiffness: 300, damping: 30 } : { duration: 0.1 }}
+                style={{ cursor: scale > 1 ? 'grab' : 'zoom-in' }}
              />
+
+             {/* Floating Zoom Controls & Indicator */}
+             <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center space-y-2 pointer-events-auto">
+                <div className="bg-zinc-900/95 backdrop-blur-md border border-white/10 px-3.5 py-1.5 rounded-full text-[11px] font-medium text-zinc-300 shadow-xl flex items-center space-x-2">
+                   <span>Zoom: {Math.round(scale * 100)}%</span>
+                   {scale > 1 && (
+                      <span className="text-zinc-500">• Drag to Pan</span>
+                   )}
+                </div>
+                
+                <div className="flex items-center bg-zinc-900/95 backdrop-blur-md border border-white/10 p-1.5 rounded-2xl shadow-2xl space-x-1">
+                   <motion.button
+                     whileHover={{ scale: 1.1 }}
+                     whileTap={{ scale: 0.9 }}
+                     onClick={handleZoomOut}
+                     disabled={scale === 1}
+                     className="p-2 text-zinc-400 hover:text-white disabled:opacity-30 disabled:hover:text-zinc-400 transition-colors rounded-xl"
+                     title="Zoom Out"
+                   >
+                     <ZoomOut className="w-4 h-4" />
+                   </motion.button>
+
+                   <motion.button
+                     whileHover={{ scale: 1.1 }}
+                     whileTap={{ scale: 0.9 }}
+                     onClick={handleZoomReset}
+                     disabled={scale === 1}
+                     className="p-2 text-zinc-400 hover:text-white disabled:opacity-30 disabled:hover:text-zinc-400 transition-colors rounded-xl"
+                     title="Reset Zoom"
+                   >
+                     <RotateCcw className="w-4 h-4" />
+                   </motion.button>
+
+                   <motion.button
+                     whileHover={{ scale: 1.1 }}
+                     whileTap={{ scale: 0.9 }}
+                     onClick={handleZoomIn}
+                     disabled={scale >= 6}
+                     className="p-2 text-zinc-400 hover:text-white disabled:opacity-30 disabled:hover:text-zinc-400 transition-colors rounded-xl"
+                     title="Zoom In"
+                   >
+                     <ZoomIn className="w-4 h-4" />
+                   </motion.button>
+                </div>
+             </div>
         </div>
 
         {/* Sidebar / Info Area */}
@@ -138,7 +348,7 @@ export const ImageModal: React.FC<ImageModalProps> = ({ wallpaper, onClose, onTo
                 </div>
                 <h3 className="font-bold text-white text-lg tracking-tight">Details</h3>
               </div>
-              {/* Sidebar Close Button - Visible on all screens now */}
+              {/* Sidebar Close Button */}
               <motion.button 
                   whileHover={{ rotate: 90, scale: 1.1 }}
                   whileTap={{ scale: 0.9 }}
@@ -188,39 +398,118 @@ export const ImageModal: React.FC<ImageModalProps> = ({ wallpaper, onClose, onTo
            </div>
 
            <div className="p-6 border-t border-white/5 bg-zinc-900 relative z-30">
-              <motion.button 
-                whileHover={{ scale: 1.02, y: -2 }}
-                whileTap={{ scale: 0.96 }}
-                onClick={handleDownload}
-                className="w-full flex items-center justify-center space-x-2 bg-white text-black px-4 py-4 rounded-xl font-bold hover:bg-zinc-200 transition-all shadow-lg shadow-white/5 mb-3"
-              >
-                 <Download className="w-5 h-5" />
-                 <span>Download Wallpaper</span>
-              </motion.button>
-              
-              <div className="flex space-x-3">
+              {!showWallpaperMenu ? (
+                <>
                   <motion.button 
                     whileHover={{ scale: 1.02, y: -2 }}
                     whileTap={{ scale: 0.96 }}
-                    onClick={() => onToggleFavorite(wallpaper.id)}
-                    className={`flex-1 flex items-center justify-center space-x-2 px-4 py-4 rounded-xl font-medium border transition-all ${
-                        wallpaper.favorite 
-                        ? 'border-red-500/30 bg-red-500/10 text-red-400 shadow-lg shadow-red-900/20' 
-                        : 'border-white/10 bg-zinc-800/50 text-zinc-300 hover:bg-zinc-800 hover:text-white'
-                    }`}
+                    onClick={handleDownload}
+                    className="w-full flex items-center justify-center space-x-2 bg-zinc-800 border border-white/10 text-white px-4 py-4 rounded-xl font-bold hover:bg-zinc-700 transition-all shadow-lg shadow-black/20 mb-3"
                   >
-                    <Heart className={`w-5 h-5 ${wallpaper.favorite ? 'fill-current' : ''}`} />
-                    <span>{wallpaper.favorite ? 'Saved' : 'Save'}</span>
+                     <Download className="w-5 h-5" />
+                     <span>Download Wallpaper</span>
+                  </motion.button>
+
+                  <motion.button 
+                    whileHover={{ scale: 1.02, y: -2 }}
+                    whileTap={{ scale: 0.96 }}
+                    onClick={() => setShowWallpaperMenu(true)}
+                    className="w-full flex items-center justify-center space-x-2 bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 text-white px-4 py-4 rounded-xl font-bold hover:opacity-90 transition-all shadow-lg shadow-purple-500/20 mb-3"
+                  >
+                     <Smartphone className="w-5 h-5" />
+                     <span>Set as Wallpaper</span>
                   </motion.button>
                   
-                  <motion.button
-                    whileHover={{ scale: 1.02, y: -2 }}
-                    whileTap={{ scale: 0.96 }} 
-                    className="px-4 py-4 rounded-xl border border-white/10 bg-zinc-800/50 text-zinc-300 hover:bg-zinc-800 hover:text-white transition-all"
-                  >
-                    <Share2 className="w-5 h-5" />
-                  </motion.button>
-              </div>
+                  <div className="flex space-x-3">
+                      <motion.button 
+                        whileHover={{ scale: 1.02, y: -2 }}
+                        whileTap={{ scale: 0.96 }}
+                        onClick={() => onToggleFavorite(wallpaper.id)}
+                        className={`flex-1 flex items-center justify-center space-x-2 px-4 py-4 rounded-xl font-medium border transition-all ${
+                            wallpaper.favorite 
+                            ? 'border-red-500/30 bg-red-500/10 text-red-400 shadow-lg shadow-red-900/20' 
+                            : 'border-white/10 bg-zinc-800/50 text-zinc-300 hover:bg-zinc-800 hover:text-white'
+                        }`}
+                      >
+                        <Heart className={`w-5 h-5 ${wallpaper.favorite ? 'fill-current' : ''}`} />
+                        <span>{wallpaper.favorite ? 'Saved' : 'Save'}</span>
+                      </motion.button>
+                      
+                      <motion.button
+                        whileHover={{ scale: 1.02, y: -2 }}
+                        whileTap={{ scale: 0.96 }} 
+                        className="px-4 py-4 rounded-xl border border-white/10 bg-zinc-800/50 text-zinc-300 hover:bg-zinc-800 hover:text-white transition-all"
+                      >
+                        <Share2 className="w-5 h-5" />
+                      </motion.button>
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-3">
+                  <div className="text-sm font-semibold text-zinc-400 mb-2 text-center">Where do you want to apply it?</div>
+                  
+                  {isSettingWallpaper ? (
+                    <div className="flex flex-col items-center justify-center py-6 space-y-3">
+                      <Loader2 className="w-8 h-8 text-purple-500 animate-spin" />
+                      <span className="text-sm text-zinc-300">Applying wallpaper...</span>
+                    </div>
+                  ) : wallpaperSuccess ? (
+                    <div className="flex flex-col items-center justify-center py-6 space-y-3">
+                      <div className="w-12 h-12 bg-green-500/10 text-green-400 rounded-full flex items-center justify-center border border-green-500/30">
+                        <Check className="w-6 h-6" />
+                      </div>
+                      <span className="text-sm font-semibold text-green-400">Wallpaper applied successfully!</span>
+                    </div>
+                  ) : (
+                    <>
+                      {wallpaperError && (
+                        <div className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 p-3 rounded-lg text-center mb-2">
+                          {wallpaperError}
+                        </div>
+                      )}
+                      
+                      <motion.button 
+                        whileHover={{ scale: 1.02 }}
+                        whileTap={{ scale: 0.98 }}
+                        onClick={() => handleSetWallpaper('home')}
+                        className="w-full py-3 bg-zinc-800 hover:bg-zinc-700 text-white font-medium rounded-xl border border-white/5 transition-colors"
+                      >
+                        Home Screen
+                      </motion.button>
+                      
+                      <motion.button 
+                        whileHover={{ scale: 1.02 }}
+                        whileTap={{ scale: 0.98 }}
+                        onClick={() => handleSetWallpaper('lock')}
+                        className="w-full py-3 bg-zinc-800 hover:bg-zinc-700 text-white font-medium rounded-xl border border-white/5 transition-colors"
+                      >
+                        Lock Screen
+                      </motion.button>
+                      
+                      <motion.button 
+                        whileHover={{ scale: 1.02 }}
+                        whileTap={{ scale: 0.98 }}
+                        onClick={() => handleSetWallpaper('both')}
+                        className="w-full py-3 bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-bold rounded-xl transition-colors"
+                      >
+                        Both Screens
+                      </motion.button>
+                      
+                      <motion.button 
+                        whileHover={{ scale: 1.02 }}
+                        whileTap={{ scale: 0.98 }}
+                        onClick={() => {
+                          setShowWallpaperMenu(false);
+                          setWallpaperError(null);
+                        }}
+                        className="w-full py-2 text-zinc-400 hover:text-white text-sm font-medium transition-colors mt-1"
+                      >
+                        Cancel
+                      </motion.button>
+                    </>
+                  )}
+                </div>
+              )}
            </div>
         </div>
       </motion.div>

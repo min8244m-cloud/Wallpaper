@@ -25,20 +25,28 @@ android {
             def envKeyPassword = System.getenv("RELEASE_KEY_PASSWORD")
 
             if (envStoreFile != null && envStorePassword != null && envKeyAlias != null && envKeyPassword != null) {
-                storeFile = file(envStoreFile)
-                storePassword = envStorePassword
-                keyAlias = envKeyAlias
-                keyPassword = envKeyPassword
+                def keystoreFile = file(envStoreFile)
+                if (keystoreFile.exists()) {
+                    storeFile = keystoreFile
+                    storePassword = envStorePassword
+                    keyAlias = envKeyAlias
+                    keyPassword = envKeyPassword
+                }
             } else {
                 // Priority 2: Load from keystore.properties in the root project
                 def propsFile = rootProject.file('keystore.properties')
                 if (propsFile.exists()) {
                     def props = new Properties()
                     propsFile.withInputStream { props.load(it) }
-                    storeFile = rootProject.file(props['storeFile'])
-                    storePassword = props['storePassword']
-                    keyAlias = props['keyAlias']
-                    keyPassword = props['keyPassword']
+                    if (props['storeFile'] != null) {
+                        def kFile = rootProject.file(props['storeFile'])
+                        if (kFile.exists()) {
+                            storeFile = kFile
+                            storePassword = props['storePassword']
+                            keyAlias = props['keyAlias']
+                            keyPassword = props['keyPassword']
+                        }
+                    }
                 }
             }
         }
@@ -48,8 +56,12 @@ android {
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            // Assign the release signing configuration
-            signingConfig signingConfigs.release
+            // Assign the release signing configuration if configured, otherwise fallback to debug signing
+            if (signingConfigs.release.storeFile != null && signingConfigs.release.storeFile.exists()) {
+                signingConfig signingConfigs.release
+            } else {
+                signingConfig signingConfigs.debug
+            }
         }
     }
 }
